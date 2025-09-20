@@ -1,0 +1,30 @@
+# Python
+__pycache__/
+*.pyc
+.pytest_cache/
+.mypy_cache/
+.coverage
+coverage.xml
+
+# Environments
+.env
+.env.*
+venv/
+.venv/
+
+# Node/Streamlit cache
+frontend/.streamlit/
+**/.DS_Store
+
+# Build/Dist
+dist/
+build/
+
+# IDE
+.idea/
+.vscode/
+
+# Docker
+*.log
+
+
