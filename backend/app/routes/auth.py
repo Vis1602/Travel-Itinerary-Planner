@@ -40,12 +40,17 @@ def signup(payload: SignupRequest):
     return TokenResponse(access_token=token)
 
 
+class LoginRequest(BaseModel):
+    email: EmailStr
+    password: str
+
+
 @router.post("/login", response_model=TokenResponse)
-def login(form_data: OAuth2PasswordRequestForm = Depends()):
-    # TODO: Validate against Supabase. Placeholder accepts any credentials.
-    if not form_data.username:
-        raise HTTPException(status_code=400, detail="username required")
-    token = create_jwt_token(form_data.username)
+def login(payload: LoginRequest):
+    # Validate against Supabase. Placeholder accepts any credentials.
+    if not payload.email:
+        raise HTTPException(status_code=400, detail="email required")
+    token = create_jwt_token(payload.email)
     return TokenResponse(access_token=token)
 
 

@@ -87,7 +87,7 @@ def get_llm():
     import google.generativeai as genai
     genai.configure(api_key=os.getenv("GOOGLE_API_KEY", ""))
     from langchain_google_genai import ChatGoogleGenerativeAI
-    return ChatGoogleGenerativeAI(model="gemini-1.5-flash", temperature=0.2)
+    return ChatGoogleGenerativeAI(model="gemini-2.5-flash", temperature=0.2)
 
 # -------------------------
 # Chain Builder

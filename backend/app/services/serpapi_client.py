@@ -54,24 +54,62 @@ def search_flights(query: str) -> List[Dict[str, Any]]:
     if cached:
         return cached.get("results", [])
     
-    # For Google Flights, we need to use a different approach since it requires specific parameters
-    # Let's use the regular Google search instead for flight information
-    params = {"engine": "google", "q": f"{query} flights booking", "api_key": SERPAPI_KEY}
+    # Use a more specific query structure for flights
+    params = {
+        "engine": "google",
+        "q": f"flights {query}",
+        "api_key": SERPAPI_KEY,
+        "gl": "us",  # Set to US results for better flight info
+        "hl": "en",  # Set to English
+        "google_domain": "google.com"
+    }
+    
     try:
         data = _get("https://serpapi.com/search", params)
-        # Normalize minimal structure
         results = []
-        for item in data.get("organic_results", []):
+        
+        # First try to get flights from knowledge graph if available
+        if "knowledge_graph" in data:
+            kg = data["knowledge_graph"]
+            if "flights" in kg.get("title", "").lower():
+                results.append({
+                    "title": kg.get("title"),
+                    "description": kg.get("description"),
+                    "price": kg.get("typical_price", {}).get("value"),
+                    "flight_time": kg.get("flight_time"),
+                    "airlines": kg.get("airlines", []),
+                    "url": kg.get("website") or kg.get("book_flight_link"),
+                    "source": "google_flights",
+                    "type": "flight"
+                })
+        
+        # Then get results from featured snippets and organic results
+        if "answer_box" in data and "flights" in data["answer_box"].get("title", "").lower():
+            answer = data["answer_box"]
             results.append({
-                "title": item.get("title"),
-                "url": item.get("link"),
-                "price": None,  # Google search doesn't provide direct pricing
-                "rating": None,
-                "coords": None,
-                "opening_hours": None,
-                "source": "serpapi",
-                "snippet": item.get("snippet"),
+                "title": answer.get("title"),
+                "description": answer.get("snippet"),
+                "url": answer.get("link"),
+                "source": "google_flights",
+                "type": "flight_info",
+                "price": None  # Price would need parsing from snippet
             })
+        
+        # Add organic results
+        for item in data.get("organic_results", []):
+            if any(airline in item.get("title", "").lower() for airline in 
+                  ["airline", "airways", "flight", "travel"]):
+                results.append({
+                    "title": item.get("title"),
+                    "url": item.get("link"),
+                    "price": None,  # Would need specific parsing
+                    "description": item.get("snippet"),
+                    "source": "airline_website",
+                    "type": "flight_booking",
+                    "rich_snippet": item.get("rich_snippet", {}),
+                    "thumbnail": item.get("thumbnail")
+                })
+        
         _store_cache("flights", query, {"results": results}, 3600)
         return results
     except Exception as e:
