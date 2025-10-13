@@ -1,6 +1,6 @@
 import os
-from typing import Any, Dict, Optional
-
+from typing import Any, Dict, List, Optional, Tuple
+import bcrypt
 import psycopg
 from psycopg_pool import ConnectionPool
 
@@ -43,6 +43,93 @@ def upsert_search_cache(query: str, category: str, response: Dict[str, Any], ttl
                 (query, category, psycopg.types.json.Json(response), ttl_seconds),
             )
 
+
+def create_user(email: str, password: str) -> str:
+    """Create a new user with the given email and password."""
+    # Hash the password with bcrypt
+    password_bytes = password.encode('utf-8')
+    salt = bcrypt.gensalt()
+    password_hash = bcrypt.hashpw(password_bytes, salt).decode('utf-8')
+    
+    with pool.connection() as conn:
+        with conn.cursor() as cur:
+            try:
+                cur.execute(
+                    """
+                    INSERT INTO app_users (email, password_hash)
+                    VALUES (%s, %s)
+                    RETURNING id
+                    """,
+                    (email, password_hash)
+                )
+                user_id = cur.fetchone()[0]
+                conn.commit()
+                return str(user_id)
+            except psycopg.errors.UniqueViolation:
+                conn.rollback()
+                raise ValueError("Email already exists")
+
+
+def verify_user(email: str, password: str) -> Optional[str]:
+    """Verify user credentials and return user ID if valid."""
+    with pool.connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                SELECT id, password_hash
+                FROM app_users
+                WHERE email = %s
+                """,
+                (email,)
+            )
+            result = cur.fetchone()
+            if not result:
+                return None
+            
+            user_id, stored_hash = result
+            password_bytes = password.encode('utf-8')
+            stored_hash_bytes = stored_hash.encode('utf-8')
+            
+            if bcrypt.checkpw(password_bytes, stored_hash_bytes):
+                # Update last login time
+                cur.execute(
+                    """
+                    UPDATE app_users
+                    SET created_at = NOW()
+                    WHERE id = %s
+                    """,
+                    (user_id,)
+                )
+                conn.commit()
+                return str(user_id)
+            return None
+
+
+def get_user_itineraries(user_id: str) -> List[Dict[str, Any]]:
+    """Get all itineraries for a specific user."""
+    with pool.connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                SELECT id, destination, start_date, end_date, summary, json_data, created_at
+                FROM itineraries
+                WHERE user_id = %s
+                ORDER BY created_at DESC
+                """,
+                (user_id,)
+            )
+            results = []
+            for row in cur.fetchall():
+                results.append({
+                    "id": str(row[0]),
+                    "destination": row[1],
+                    "start_date": row[2].isoformat(),
+                    "end_date": row[3].isoformat(),
+                    "summary": row[4],
+                    "details": row[5],
+                    "created_at": row[6].isoformat()
+                })
+            return results
 
 def save_itinerary(user_id: Optional[str], destination: str, start: str, end: str, summary: str, json_data: Dict[str, Any]) -> str:
     with pool.connection() as conn:

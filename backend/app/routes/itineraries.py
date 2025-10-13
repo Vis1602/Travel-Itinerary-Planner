@@ -1,7 +1,9 @@
-from typing import List, Optional
+import os
+import jwt
+from typing import Any, Dict, List, Optional
 from fastapi import APIRouter, Depends, HTTPException, Header
 from pydantic import BaseModel
-from app.db.client import get_itinerary as db_get_itinerary
+from app.db.client import get_itinerary as db_get_itinerary, save_itinerary
 
 
 router = APIRouter()
@@ -66,12 +68,51 @@ def require_auth(authorization: Optional[str] = Header(None)) -> str:
     return authorization.split(" ", 1)[1]
 
 
+class SaveItineraryRequest(BaseModel):
+    destination: str
+    start_date: str
+    end_date: str
+    summary: str
+    json_data: Dict[str, Any]
+
+
+@router.post("/save", response_model=Dict[str, str])
+def save_user_itinerary(payload: SaveItineraryRequest, token: str = Depends(require_auth)):
+    """Save an itinerary for the authenticated user."""
+    # Decode the JWT token to get the user information
+    secret = os.getenv("JWT_SECRET", "dev_secret")
+    algorithm = os.getenv("JWT_ALGORITHM", "HS256")
+    try:
+        payload_data = jwt.decode(token, secret, algorithms=[algorithm])
+        user_id = payload_data['sub'].split(':')[0]  # Get user_id part from the subject
+    except jwt.InvalidTokenError:
+        raise HTTPException(status_code=401, detail="Invalid authentication token")
+    
+    itinerary_id = save_itinerary(
+        user_id=user_id,
+        destination=payload.destination,
+        start=payload.start_date,
+        end=payload.end_date,
+        summary=payload.summary,
+        json_data=payload.json_data
+    )
+    return {"itinerary_id": itinerary_id}
+
+
 @router.post("/generate", response_model=ItineraryResponse)
 def generate_itinerary(payload: GenerateRequest, token: str = Depends(require_auth)):
+    # Get user_id from token
+    secret = os.getenv("JWT_SECRET", "dev_secret")
+    algorithm = os.getenv("JWT_ALGORITHM", "HS256")
+    try:
+        payload_data = jwt.decode(token, secret, algorithms=[algorithm])
+        user_id = payload_data['sub'].split(':')[0]  # Get user_id part from the subject
+    except jwt.InvalidTokenError:
+        raise HTTPException(status_code=401, detail="Invalid authentication token")
+
     from app.services import serpapi_client
     from app.services.langchain_agent import generate_itinerary as llm_generate
-    from app.db.client import save_itinerary
-
+    
     destination = payload.destination
     date_range = f"{payload.start_date} to {payload.end_date}"
 
@@ -94,7 +135,7 @@ def generate_itinerary(payload: GenerateRequest, token: str = Depends(require_au
 
     itinerary_json = llm_generate(context)
     itinerary_id = save_itinerary(
-        user_id=None,
+        user_id=user_id,
         destination=itinerary_json.get("destination", destination),
         start=itinerary_json.get("start_date", payload.start_date),
         end=itinerary_json.get("end_date", payload.end_date),
@@ -115,5 +156,20 @@ def get_itinerary(itinerary_id: str, token: str = Depends(require_auth)):
     data = row["json_data"]
     data["itinerary_id"] = row["id"]
     return ItineraryResponse(**data)
+
+
+@router.get("/user/history", response_model=List[Dict[str, Any]])
+def get_user_itineraries(token: str = Depends(require_auth)):
+    """Get all itineraries for the authenticated user."""
+    # Decode the JWT token to get the user information
+    secret = os.getenv("JWT_SECRET", "dev_secret")
+    algorithm = os.getenv("JWT_ALGORITHM", "HS256")
+    try:
+        payload = jwt.decode(token, secret, algorithms=[algorithm])
+        user_id = payload['sub'].split(':')[0]  # Get user_id part from the subject
+        from app.db.client import get_user_itineraries
+        return get_user_itineraries(user_id)
+    except jwt.InvalidTokenError:
+        raise HTTPException(status_code=401, detail="Invalid authentication token")
 
 

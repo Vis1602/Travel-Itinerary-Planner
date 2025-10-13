@@ -1,0 +1,1 @@
+Go through the entire folder structure of this project and provide me with A clear breakdown of each main folder and its purpose.
